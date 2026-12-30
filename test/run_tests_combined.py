@@ -214,6 +214,8 @@ def main():
             ("no limit", "fps=0\n", (3840, 2160), (3840, 2160) * 3, (896, 1, 1)),
             ("60 fps", "fps=60\n", (1920, 1080), (1920, 2160, 1920, 2160, 3840, 2160), (0, 0, 0)),
             ("native4k=2 at 60", "fps=60\nnative4k=2\n", (1920, 1080), (3840, 2160) * 3, (512, 1, 1)),
+            ("quality at 60 with full width", "fps=60\nnative4k=2\nrender_scale=2\ngraphics=quality\n", (3840, 2160),
+             (3840, 2160, 2560, 1440, 3840, 2160), (512, 1, 1)),
             ("native4k=1 at 30, render_scale=5", "fps=30\nrender_scale=5\n", (3840, 2160),
              (3840, 2160, 3200, 1800, 3840, 2160), (896, 1, 1)),
             ("quality", "fps=30\ngraphics=quality\n", (3840, 2160), (3840, 2160) * 3, (512, 1, 1)),
@@ -230,6 +232,26 @@ def main():
         check(f"{title}: MSAA only on a TV that stays 1080p", msaa(con) == (2 if sizes[5] == 1080 else 0), msaa(con))
         if not want[0]:
             check(f"{title}: the pool is left alone", not set(ROOM_WRITES) & set(addrs(con)), addrs(con))
+
+    scenario("Ultra at 60 on a 4K TV: lower render resolutions with Full 4K set to Always (#11)")
+    for scale, w, h in ((0, 3840, 2160), (5, 1600, 1800), (3, 1440, 1620), (2, 1280, 1440), (1, 960, 1080)):
+        con = Console(tmp, [NO_GAME, RDR2], mode=(3840, 2160), zero_unmapped=True)
+        as_on_a_pro(con)
+        conf = f"fps=60\ngraphics=ultra\nnative4k=2\ncheckerboard=0\nmods=1\nrender_scale={scale}\n"
+        rc, toasts, log = run(exe, tmp, con, settings=conf)
+        check(f"{h}p: exit 0, ran clean", rc == 0 and not con.errors, con.errors)
+        check(f"{h}p: Ultra and scale kept", node(con, "shadowQuality") == 3 and
+              con.render_scale == (scale, scale), con.render_scale)
+        check(f"{h}p: 4K video mode", con.video == (3840, 2160), con.video)
+        check(f"{h}p: base, render and output", con.sizes() == (1920 if scale else 3840, 2160, w, h, 3840, 2160),
+              con.sizes())
+        check(f"{h}p: picture memory", room(con) == ((384, 0, 0) if scale else (896, 0, 1)), room(con))
+        picture = f"{w}x{h} checkerboard, 3840x2160 frame" if scale else "3840x2160, the full 4K picture"
+        check(f"{h}p: shown at launch", has(toasts, "Resolution: " + picture), toasts)
+        check(f"{h}p: full 4K logged", ("full 4K off" if scale else "full 4K on") in log, log)
+        check(f"{h}p: override explained only when used", ("skipping native4k=2" in log) == bool(scale), log)
+        with open(os.path.join(tmp, "out", "settings.ini")) as f:
+            check(f"{h}p: saved settings unchanged", f.read() == conf)
 
     scenario("no memory for the full picture: checkerboard, and the log says why")
     con = Console(tmp, [NO_GAME, RDR2], main_memory=False)
@@ -361,7 +383,7 @@ def main():
     check("final toast: 60fps + resolution",
           has(toasts, "performance mode, 60 fps.\n"
                       "Resolution: 1920x2160 checkerboard, 3840x2160 frame"), toasts)
-    check("settings logged", "60 fps, checkerboard on, full 4K off, render scale stock (0)" in log, log)
+    check("settings logged", "60 fps, 4K on 1080p TVs on, full 4K off, render scale stock (0)" in log, log)
     check("frame order: its code first, then the 4 bytes of the call",
           order_addrs(con) == [hex(ORDER_CAVE), hex(ORDER + 1)] and con.called() == ORDER_CAVE and
           len(dict(con.writes)[ORDER + 1]) == 4 and len(dict(con.writes)[ORDER_CAVE]) == ORDER_LEN, order_addrs(con))

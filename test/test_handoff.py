@@ -347,7 +347,7 @@ def main():
     t.check("exit 0", rc == 0, rc)
     t.check("the settings are saved as they were sent", open(ini).read() == want)
     t.check("nothing left half written", not os.path.exists(ini + ".new"))
-    t.check("used in this start", "settings: 60 fps, checkerboard off" in log, log)
+    t.check("used in this start", "settings: 60 fps, 4K on 1080p TVs off" in log, log)
     t.check("the game is started once, after the launcher", con.started_titles == [(TITLE, 0)], con.started_titles)
     t.check("60 fps on, in a game that is new to it", t.has(toasts, "60") and not t.has(toasts, "already open"), toasts)
     t.check("not asked to start it by hand", not t.has(toasts, "Start Red Dead"), toasts)

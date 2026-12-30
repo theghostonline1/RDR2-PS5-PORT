@@ -34,15 +34,16 @@ inline const std::vector<Setting>& display_settings() {
        "and how far away things keep their detail. Quality is lighter, and holds 60 fps.",
        {{"auto", "Automatic"}, {"stock", "Original"}, {"quality", "Quality"}, {"ultra", "Ultra"}}, 0},
       {"native4k", "Full 4K",
-       "Draws the whole 3840x2160 picture. The PS4 Pro only draws half of it, in a checkerboard, and fills in the "
-       "rest. It looks best with 30 fps. With Always, 60 fps won't hold.",
+       "Draws all 3840x2160 pixels. Checkerboard draws half and fills in the rest. Full 4K looks best at 30 fps "
+       "and won't hold 60. At 60 fps with Ultra, Always only applies at Full render resolution.",
        {{"1", "Except at 60 fps"}, {"2", "Always"}, {"0", "Off"}}, 0},
       {"checkerboard", "4K Output",
        "Lets the game draw its 4K picture on a 1080p TV too, which makes it much sharper there. A 4K TV always "
        "gets it.",
        {{"1", "Always"}, {"0", "4K TVs only"}}, 0},
       {"render_scale", "Render Resolution",
-       "How large a picture the game draws before it is scaled to 4K. Lower it when 60 fps isn't steady.",
+       "How large a picture the game draws before it is scaled to 4K. At 60 fps with Ultra, lower resolutions "
+       "use checkerboard even with Full 4K set to Always.",
        {{"0", "Full, 2160p"}, {"5", "5/6, 1800p"}, {"3", "3/4, 1620p"}, {"2", "2/3, 1440p"}, {"1", "1/2, 1080p"}},
        0},
       {"stats", "Numbers on Screen",

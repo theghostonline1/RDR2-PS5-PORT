@@ -104,7 +104,7 @@ The launcher's pages change most settings. All of them are in `/data/rdr2-ps5-po
 |---|---|
 | `fps` | `30`, `60` or `0` for no limit, see [No limit](#no-limit) |
 | `graphics` | `auto`, `stock`, `quality` or `ultra`. `auto` is quality at 60 fps and ultra otherwise |
-| `native4k` | `1`: full 4K, except at 60 fps. `2`: at 60 too, which won't hold 60. `0`: always checkerboard |
+| `native4k` | `1`: full 4K, except at 60 fps. `2`: at 60 too, with one [exception for Ultra](#full-4k). `0`: always checkerboard |
 | `stats` | numbers on the screen. `1`: frame rate. `2`: and where you are. `3`: all of them. Also in the menu |
 | `checkerboard` | `1`: the 4K picture on a 1080p TV too |
 | `render_scale` | `0` full, `5` 1800p, `3` 1620p, `2` 1440p, `1` 1080p |
@@ -133,6 +133,11 @@ shadows need another 320 MB.
 That memory comes from the game's main memory, which the PS4 Pro has more of than the first PS4. If
 there isn't enough when the game starts, you get the checkerboard picture, and `port.log` says so. The code is
 [core/room.c](core/room.c).
+
+At **60 fps** with **Ultra** and **Full 4K** set to **Always**, lowering **Render Resolution** can leave
+part of the screen blank, show black blocks or hide text. As a workaround, lower resolutions use
+checkerboard for 4K output. At 2/3 the game draws 1280x1440 and rebuilds a 3840x2160 frame.
+Your Full 4K setting stays saved. If the picture still looks wrong, choose **Full, 2160p** and restart the game.
 
 The resolution is set when the game starts. If you start at 30 and switch to 60 in the menu, the picture stays
 full 4K and 60 won't hold. Start at 60 for a steady 60.

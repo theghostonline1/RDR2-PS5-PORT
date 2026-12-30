@@ -649,7 +649,7 @@ static int g_fps = 30;       /* 30 = quality, 60 = performance, 0 = quality with
 static int g_readout;        /* the numbers on the screen: core/readout.h's READ_* */
 static int g_fake4k = 1;     /* game believes the TV is 4K (1080p TVs) */
 static int g_scale_2160 = 0; /* PC Resolution Scale index for 4K */
-static int g_native4k = 1;   /* the full 4K picture: 0 never, 1 unless it's 60 fps, 2 always */
+static int g_full4k;         /* whether to request the full picture for this launch */
 
 /* The game's own graphics settings (gfx_settings.h): what to set each to. */
 enum { GFX_L, GFX_I, GFX_B, GFX_F };
@@ -678,6 +678,7 @@ static const char DEFAULT_SETTINGS[] =
     "checkerboard=1\n"
     "# native4k: 1 = the whole 3840x2160 picture in quality mode instead of checkerboard,\n"
     "# 2 = at 60 too (it won't hold 60), 0 = never\n"
+    "# At 60 fps with Ultra, lower render resolutions use checkerboard even with 2.\n"
     "native4k=1\n"
     "# render_scale: 0 = full, or a lighter picture for a steadier 60:\n"
     "#  3 = 3/4 (2880x1620), 2 = 2/3 (2560x1440), 1 = 1/2 (1920x1080)\n"
@@ -782,6 +783,7 @@ static void load_settings(void) {
     static char line[KEPT + 64];
     float own[GFX_COUNT];
     int v, preset = -1; /* -1 = auto */
+    int native4k = 1;   /* 0 never, 1 unless it's 60 fps, 2 always */
     unsigned i;
     FILE *f = fopen(CONF_PATH, "r");
     for (i = 0; i < GFX_COUNT; i++)
@@ -809,7 +811,7 @@ static void load_settings(void) {
             g_fake4k = v != 0;
         } else if ((v = setting(line, "native4k")) >= 0) {
             if (v <= 2)
-                g_native4k = v;
+                native4k = v;
             else
                 logmsg("WARN", "ignoring native4k=%d (0 to 2)", v);
         } else if ((v = setting(line, "render_scale")) >= 0) {
@@ -857,6 +859,13 @@ static void load_settings(void) {
     if (preset < 0)
         preset = g_fps == 60 ? GFX_QUALITY : GFX_ULTRA;
     g_gfx_preset = preset;
+    g_full4k = g_fps == 60 ? native4k == 2 : native4k != 0;
+    /* Full width with a reduced scale can leave black blocks and missing text (#11).
+     * Keep the chosen scale and let the game use its 4K checkerboard for this launch. */
+    if (g_full4k && g_fps == 60 && preset == GFX_ULTRA && g_scale_2160) {
+        g_full4k = 0;
+        logmsg("INFO", "Ultra at 60 fps with render_scale=%d: skipping native4k=2, 4K uses checkerboard", g_scale_2160);
+    }
     for (i = 0; i < GFX_COUNT; i++) {
         g_gfx_own[i] = own[i] >= 0;
         g_gfx[i] = g_gfx_own[i] ? own[i] : GFX_ROWS[i].preset[preset];
@@ -1035,13 +1044,12 @@ struct res_site {
 
 enum { RS_SNAP, RS_FAKE, RS_SCALE, RS_COUNT }; /* also the write order */
 
-/* How much of the game's main memory the picture gets, 0 for none. render_scale makes no difference: most
- * targets are as large as before with it. */
-static uint64_t room_bytes(int *full) {
+/* How much of the game's main memory the picture gets, 0 for none. Within each mode most
+ * targets stay the same size even at a lower render resolution. */
+static uint64_t room_bytes(void) {
     static const struct { uint16_t off; uint8_t from; } LARGER[] = {{0x174, 1}, {0x178, 1}, {0x0f8, 2}, {0x0fc, 2}};
     uint64_t larger = 0, shadows = 0;
     unsigned i, k;
-    *full = g_native4k > (g_fps == 60);
     for (i = 0; i < GFX_COUNT; i++) {
         if (GFX_ROWS[i].off == 0x16c && g_gfx[i] >= 3)
             shadows = ROOM_SHADOWS;
@@ -1049,7 +1057,7 @@ static uint64_t room_bytes(int *full) {
             if (GFX_ROWS[i].off == LARGER[k].off && g_gfx[i] >= LARGER[k].from)
                 larger = ROOM_LARGER;
     }
-    return (*full ? ROOM_FULL : 0) + larger + shadows;
+    return (g_full4k ? ROOM_FULL : 0) + larger + shadows;
 }
 
 static void res_sites(struct res_site s[RS_COUNT], uint64_t base, int room) {
@@ -1142,14 +1150,14 @@ static enum res res_patch(uint32_t pid, uint64_t *base_out) {
     uint32_t flen = 0, slen = 0, glen = 0, sz[6], video;
     uint64_t base, bytes;
     unsigned i;
-    int all_ours = 1, all_clean = 1, full;
+    int all_ours = 1, all_clean = 1;
 
     if (res_base(pid, &base)) {
         notify("resolution: game code not found, frame rate only.");
         return RES_SKIPPED;
     }
     *base_out = base;
-    bytes = room_bytes(&full);
+    bytes = room_bytes();
     res_sites(st, base, bytes != 0);
     if (st[RS_FAKE].on)
         flen = build_fake_cave(base, fcave, bytes != 0);
@@ -1212,7 +1220,7 @@ static enum res res_patch(uint32_t pid, uint64_t *base_out) {
     }
 
     /* the memory for the picture; without it, the picture as it was before there was room.h */
-    g_room = bytes && !room_put(pid, base, bytes, g_fake4k, full);
+    g_room = bytes && !room_put(pid, base, bytes, g_fake4k, g_full4k);
     if (bytes && !g_room) {
         res_sites(st, base, 0);
         flen = st[RS_FAKE].on ? build_fake_cave(base, fcave, 0) : 0;
@@ -1752,8 +1760,8 @@ int main(void) {
            (kernel_get_fw_version() >> 16) & 0xff);
     take_settings();
     load_settings();
-    logmsg("INFO", "settings: %d fps%s, checkerboard %s, full 4K %s, render scale %s (%d), "
-           "graphics %s (%u settings changed)", g_fps, g_fps ? "" : " (no limit)", g_fake4k ? "on" : "off", g_native4k > (g_fps == 60) ? "on" : "off",
+    logmsg("INFO", "settings: %d fps%s, 4K on 1080p TVs %s, full 4K %s, render scale %s (%d), "
+           "graphics %s (%u settings changed)", g_fps, g_fps ? "" : " (no limit)", g_fake4k ? "on" : "off", g_full4k ? "on" : "off",
            RATIO_NAME[g_scale_2160], g_scale_2160, GFX_NAME[g_gfx_preset], g_gfx_count);
 
     /* 1) wait for the game */
@@ -1798,7 +1806,7 @@ int main(void) {
 
     /* 3) resolution first: it has to land before the game applies its
      * settings; whatever happens here, the 60fps patch still follows */
-    if (g_fake4k || g_scale_2160 || g_gfx_count || g_native4k > (g_fps == 60)) {
+    if (g_fake4k || g_scale_2160 || g_gfx_count || g_full4k) {
         if (already_open)
             notify("resolution: RDR2 was already open, it's set at startup. "
                    "Load this before starting RDR2 for 4K and graphics; frame rate only.");
