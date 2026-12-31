@@ -169,7 +169,7 @@ def build(tmp):
         ["clang", "-Wall", "-Wextra", "-Werror", "-O1",
          "-I", os.path.join(ROOT, "test", "stub"),
          "-DHOST_TEST", f'-DLOG_DIR="{tmp}"', f"-DFAKE_PORT={PORT}",
-         f'-DAPPMETA_DIR="{tmp}/appmeta"', "-DLOOK_TRIES=5",
+         f'-DAPPMETA_DIR="{tmp}/appmeta"', f'-DUSB_DRIVE="{tmp}/ext0"', "-DLOOK_TRIES=5",
          "-DLOCK_PORT=47961",
          os.path.join(ROOT, "src", "rdr2-60fps.c"),
          os.path.join(ROOT, "test", "stub", "notify_stub.c"),

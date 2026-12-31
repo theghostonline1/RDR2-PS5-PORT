@@ -324,6 +324,46 @@ def start_checks(tmp, exe):
     t.check("nobody says it's already running", "already running" not in said + "".join(toasts), (said, toasts))
 
 
+def usb_checks(tmp, exe, ini):
+    """The game on a USB extended storage drive (GitHub issues #7 and #9). After artwork_checks."""
+    meta, art = os.path.join(tmp, "appmeta"), os.path.join(tmp, "pictures")
+    tile, app = os.path.join(tmp, "homebrew", "PPSA91898"), os.path.join(tmp, "ext0", "user", "app", TITLE, "app.pkg")
+    icon = os.path.join(tile, "sce_sys", "icon0.png")
+    con = t.Console(tmp, [NO_GAME, RDR2])  # puts param.sfo there
+    con.close()
+    for d in (meta, art):
+        os.makedirs(os.path.join(d, "external"), exist_ok=True)
+        shutil.move(os.path.join(d, TITLE), os.path.join(d, "external", TITLE))
+    write(os.path.join(art, "external", TITLE, "icon0.png"), b"from the drive")
+    shutil.rmtree(tile)
+    open(ini, "w").write("fps=30\n")
+
+    t.scenario("a USB drive: only what the console left of a game that is gone")
+    p, got = report(exe)
+    t.check("isn't installed, and no tile", p.returncode == 0 and got[:2] == [b"", b""] and not os.path.exists(icon), got[:2])
+    con = t.Console(tmp, [NO_GAME])
+    con.fg_seq = [NO_GAME, RDR2]
+    rc, toasts, _ = t.run(filled(exe, play=1), tmp, con)
+    t.check("Play starts nothing", not con.started_titles and t.has(toasts, "isn't installed"), toasts)
+
+    write(app, b"game")
+    t.scenario("a USB drive: the game is on it")
+    p, got = report(exe)
+    t.check("the launcher knows it and its version", p.returncode == 0 and got[:2] == [TITLE.encode(), b"01.32"], got[:2])
+    t.check("its tile has the game's picture", os.path.exists(icon) and open(icon, "rb").read() == b"from the drive", p.stdout)
+    con = t.Console(tmp, [NO_GAME])
+    rc, toasts, log = t.run(filled(exe, play=1), tmp, con)
+    t.check("Play starts it", rc == 0 and con.started_titles == [(TITLE, 0)], (rc, con.started_titles))
+    t.check("the version is checked, and the log says where it is", f"{TITLE} v01.32" in log and "on a USB drive" in log and
+            "version unknown" not in log, log)
+
+    t.scenario("a USB drive: an older copy on it, and the game on the console")
+    write(os.path.join(meta, "external", TITLE, "param.sfo"), rs.make_sfo([("APP_VER", "01.00"), ("VERSION", "01.00")]))
+    write(os.path.join(meta, TITLE, "param.sfo"), rs.make_sfo([("APP_VER", "01.32"), ("VERSION", "01.00")]))
+    p, got = report(exe)
+    t.check("the console's own counts", got[:2] == [TITLE.encode(), b"01.32"], got[:2])
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="rdr2-handoff-")
     exe = t.build(tmp, lock=47963 + 2 * AMERICAN + 4 * STARTS)
@@ -381,6 +421,7 @@ def main():
     tile_checks(tmp, exe, ini)
     shelf_checks(tmp, exe, ini)
     artwork_checks(tmp, exe, ini)
+    usb_checks(tmp, exe, ini)
     return done(tmp)
 
 

@@ -57,7 +57,7 @@ def build(tmp, lock=47962):
         ["clang", "-Wall", "-Wextra", "-Werror", "-O1",
          "-I", os.path.join(ROOT, "test", "stub"),
          "-DHOST_TEST", "-Daccess=console_access", f'-DLOG_DIR="{tmp}/out"', f"-DFAKE_PORT={rs.PORT}",
-         f'-DAPPMETA_DIR="{tmp}/appmeta"', "-DRES_SIZES_POLLS=20",
+         f'-DAPPMETA_DIR="{tmp}/appmeta"', f'-DUSB_DRIVE="{tmp}/ext0"', "-DRES_SIZES_POLLS=20",
          f'-DTILE_DIR="{tmp}/homebrew/PPSA91898"', f'-DTILE_ART="{tmp}/pictures"',
          f'-DLAUNCHER_APP="{tmp}/app/PPSA91899"', f'-DAPP_DB="{tmp}/app.db"', "-DLOOK_TRIES=50", "-DSTART_AGAIN=40", f"-DLOCK_PORT={lock}",
          os.path.join(ROOT, "src", "rdr2-60fps.c"),

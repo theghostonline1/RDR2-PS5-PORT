@@ -164,6 +164,10 @@ static const uint32_t RATIO_DEN[RES_MAX_INDEX] = {2, 3, 4, 5, 6, 8, 10, 12, 15, 
 #ifndef APPMETA_DIR
 #define APPMETA_DIR "/system_data/priv/appmeta"
 #endif
+/* a USB extended storage drive; an M.2 is ext1, and its games are kept like the internal ones */
+#ifndef USB_DRIVE
+#define USB_DRIVE "/mnt/ext0"
+#endif
 #ifndef LOCK_PORT
 #define LOCK_PORT 47960 /* loopback UDP port held as a single-instance lock */
 #endif
@@ -470,6 +474,29 @@ static int sfo_get(const uint8_t *sfo, size_t len, const char *key, char *out,
     return -1;
 }
 
+static int can_open(const char *path) {
+    FILE *f = fopen(path, "rb");
+    return f ? !fclose(f) : 0;
+}
+
+/* The console keeps what it knows of a game on a USB extended storage drive, and its pictures, in a folder
+ * of its own: "external/", and "" for any other game. It leaves that folder there when the game is moved or
+ * deleted, so it only counts while the game itself is on the drive. */
+static const char *kept_in(const char *titleid) {
+    static const char *const APPS[] = {USB_DRIVE "/user/app", USB_DRIVE "/ps5/user/app"};
+    char path[128];
+    unsigned i;
+    snprintf(path, sizeof(path), APPMETA_DIR "/%s/param.sfo", titleid);
+    if (can_open(path))
+        return "";
+    for (i = 0; i < sizeof(APPS) / sizeof(APPS[0]); i++) {
+        snprintf(path, sizeof(path), "%s/%s/app.pkg", APPS[i], titleid);
+        if (can_open(path))
+            return "external/";
+    }
+    return "";
+}
+
 /* installed version: the higher of APP_VER and VERSION; "" if it isn't installed or can't be read */
 static void read_app_ver(const char *titleid, char out[16]) {
     static uint8_t sfo[16384];
@@ -477,7 +504,7 @@ static void read_app_ver(const char *titleid, char out[16]) {
     size_t len;
     FILE *f;
     out[0] = 0;
-    snprintf(path, sizeof(path), APPMETA_DIR "/%s/param.sfo", titleid);
+    snprintf(path, sizeof(path), APPMETA_DIR "/%s%s/param.sfo", kept_in(titleid), titleid);
     if (!(f = fopen(path, "rb")))
         return;
     len = fread(sfo, 1, sizeof(sfo), f);
@@ -1561,7 +1588,7 @@ static void tile(const char *title, int early) {
     int v;
     if (!setting_of("tile", 1) || !launcher_dir(ours))
         return;
-    snprintf(art, sizeof(art), TILE_ART "/%s", title);
+    snprintf(art, sizeof(art), TILE_ART "/%s%s", kept_in(title), title);
     if (early) {
         pictures_make(art, ours);
         return;
@@ -1794,8 +1821,8 @@ int main(void) {
         return finish(EXIT_NO_GAME);
     }
     found_ms = elapsed_ms();
-    logmsg("OK", "RDR2 found: %s v%s pid %u%s", fg.titleid, fg.app_ver, fg.pid,
-           already_open ? " (was already open)" : "");
+    logmsg("OK", "RDR2 found: %s v%s pid %u%s%s", fg.titleid, fg.app_ver, fg.pid,
+           kept_in(fg.titleid)[0] ? " on a USB drive" : "", already_open ? " (was already open)" : "");
 
     if (g_mem8gb && g_m8_installed)
         mem8gb_started(fg.titleid);
