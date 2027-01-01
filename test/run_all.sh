@@ -95,9 +95,11 @@ start order order_test
 # the experimental 8 GiB memory (src/mem8gb.h) with NeoEnabler's vendored budget headers on a simulated console
 mem8gb_test() {
     clang -std=gnu11 -Wall -Wextra -Werror -O1 -g -fsanitize=undefined -fno-sanitize-recover=all \
-        -Itest/stub -Itest test/core/test_mem8gb.c -o "$T/mem8gb" && "$T/mem8gb"
+        -Itest/stub -Itest "test/core/test_$1.c" -o "$T/$1" && "$T/$1"
 }
-start mem8gb mem8gb_test
+start mem8gb mem8gb_test mem8gb
+start memory_thread mem8gb_test memory_thread
+start launch_worker c_test launch_worker
 # one kernel call at a time (src/klock.h), and no SDK call in the payload that goes around it
 klock_test() {
     clang -std=gnu11 -Wall -Wextra -Werror -O1 -g test/core/test_klock.c -o "$T/klock" && "$T/klock" || return 1

@@ -127,9 +127,9 @@ If something goes wrong, `port.log` in the same folder says what happened.
 
 ## 8 GiB memory (experimental)
 
-**Nobody has run this on a console with the port yet, me included.** It writes to the console's kernel, and if
-something is off there it can freeze the console. It's off unless you turn it on: Memory on the launcher's Display
-page, or `mem8gb=1`.
+**This can freeze the console.** It writes to the console's kernel. It's off by default. To turn it on, use Memory
+on the launcher's Display page or set `mem8gb=1`. Two starts on a PS5 Pro with firmware 14.42 and CUSA08519
+v01.32 verified the expanded memory budget. Longer sessions still need testing.
 
 It gives the game 8 GiB of memory for that start, instead of the 5.25 GiB a PS4 game gets. The code is from
 [NeoEnabler](https://github.com/gasb07/NeoEnabler) by gasb07 and contributors, and the entry for 14.23 is mine. It
@@ -143,7 +143,8 @@ on. When the game closes, the memory goes back and the hook is taken out.
   12.70, 13.00, 13.20, 13.60 and 14.42. The others haven't been tried there either
 - If a message tells you to restart the console, do that before you start another game
 
-The lines with `8GB` in `port.log` say what it did. If you try it, please send me that log, whether it worked or not.
+Look for `budget verified` in the `8GB` lines in `port.log`. The `allocation` line shows the game's startup budget.
+How much memory the game uses at any moment can vary. If you try it, please send me that log, whether it worked or not.
 
 ## Full 4K
 

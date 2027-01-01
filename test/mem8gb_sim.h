@@ -48,7 +48,7 @@ struct ps5_kinfo_proc { int ki_structsize; pid_t ki_pid; char ki_stat; char ki_c
 
 typedef struct { uint64_t mapbase, mapsize, textsize, eh_frame_hdr; } dynlib_obj_t;
 
-static unsigned char sim_main[SIM_MAIN_SIZE], sim_lib[SIM_LIB_SIZE];
+static _Alignas(uint64_t) unsigned char sim_main[SIM_MAIN_SIZE], sim_lib[SIM_LIB_SIZE];
 static uint32_t *sim_mail;      /* bm.cave + MS_ENABLED, once the hook is in */
 static int sim_mount_active;    /* ShellCore's mount thread is inside the shim */
 static uint64_t sim_cave;       /* bm.cave */

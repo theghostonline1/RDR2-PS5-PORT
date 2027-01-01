@@ -113,6 +113,10 @@ static void sim_after_install(void) {
 /* ShellCore's mount thread enters the shim: status of the original BeginAppMount2 is in result */
 static void sim_mount(const char *title, int32_t result) {
     uint32_t *m = sim_mail;
+    /* The real event producer skips publication when reporting is disabled.
+     * The old simulation invented an event even with the default-off flag. */
+    if (!m || !m[0])
+        return;
     sim_mount_active = 1;
     m[MS_SEQ / 4 - MS_ENABLED / 4] = m[MS_SEQ / 4 - MS_ENABLED / 4] + 1;
     m[MS_RESPONSE_SEQ / 4 - MS_ENABLED / 4] = 0;
@@ -155,8 +159,59 @@ static void game_closes(void) {
 static int contains(const char *s, const char *x) { (void)s; return strstr(g_said, x) != NULL; }
 
 int main(void) {
-    uint64_t ext;
     CHECK(!mem8gb_available(0x13500000) && mem8gb_available(0x14230000) && mem8gb_available(0x13600000));
+
+    /* 14.42 regression. Check that the controller reports the first launch. */
+    sim_reset(0x14420000);
+    CHECK(mem8gb_begin() == 0);
+    sim_after_install();
+    CHECK(sim_mail[0] == 1);
+    CHECK(contains(g_said, "launch reporting enabled and verified"));
+    sim_mount("CUSA08519", 0);
+    second();
+    CHECK(memory_seq == 1 && g_m8_matches == 1 && memory_transaction.owned);
+    game_closes();
+    second();
+    CHECK(!mem8gb_finish() && !bm.attached && !sim_b.ext);
+    if (g_bad) return 1;
+
+    /* Simulate an unsuccessful subscription. Never launch or declare readiness. */
+    sim_reset(0x14420000);
+    sim.fail_write_at = 3;
+    CHECK(mem8gb_begin() < 0);
+    CHECK(memory_data_blocked && !g_m8_checks && !sim_data_writes);
+    CHECK(contains(g_said, "launch reporting could not be verified"));
+    CHECK(!contains(g_said, "memory worker ready"));
+    CHECK(mem8gb_finish() < 0 && strstr(g_toast, "restart the console"));
+
+    /* Reproduce 148 empty polls on 14.42 with reporting disabled and a valid title. */
+    sim_reset(0x14420000);
+    CHECK(mem8gb_begin() == 0);
+    sim_after_install();
+    sim_mail[0] = 0;
+    for (int n = 1; n <= 148; n++) {
+        if (n == 28) sim_mount("CUSA08519", 0);
+        if (n == 48) mem8gb_started("CUSA08519");
+        second();
+    }
+    CHECK(g_m8_checks == 148 && !memory_seq && !g_m8_candidates && !g_m8_matches);
+    CHECK(m8_stats.reads == 148 && m8_stats.disabled == 148 && m8_stats.read_errors == 0);
+    CHECK(contains(g_said, "launch reporting switched off") && contains(g_said, "stage=unconfirmed"));
+    CHECK(!sim_data_writes && g_m8_reported == M8_UNCONFIRMED && !sim_mount_active);
+    CHECK(!mem8gb_finish() && !bm.attached);
+
+    /* Invalid status must not look like 148 successful, empty reads. */
+    sim_reset(0x14420000);
+    CHECK(mem8gb_begin() == 0);
+    sim_after_install();
+    unsigned char *marker = (unsigned char *)sim_mail + (MS_MAGIC - MS_ENABLED);
+    marker[0] ^= 1;
+    mem8gb_started("CUSA08519");
+    for (int n = 0; n < 25; n++) second();
+    CHECK(m8_stats.read_errors == 25 && !m8_stats.empty && !m8_stats.disabled);
+    CHECK(!sim_data_writes && contains(g_said, "launch status unreadable"));
+    marker[0] ^= 1;
+    CHECK(mem8gb_finish() == 0 && !bm.attached);
 
     /* ---------- the setting is on, firmware 14.23: one full game, start to finish ---------- */
     sim_reset(0x14230000);
@@ -177,13 +232,17 @@ int main(void) {
     CHECK(sim_mail[MS_GATE / 4 - MS_ENABLED / 4] == 1 && sim_mail[MS_PHASE / 4 - MS_ENABLED / 4] == 3);
     CHECK(!sim_mount_active); /* ShellCore goes on: the mount is released */
     mem8gb_started("CUSA08519");
-    CHECK(strstr(g_toast, "on for this start"));
+    CHECK(!g_toasts); /* a request alone cannot promise 8 GiB */
     CHECK(contains(g_said, "8GB Mode DATA: launch=CUSA08519"));
     /* the constructor takes the budget (the console sets the flag when it sets up the app) */
     sim_b.flags = 0x40;
     sim_b.budget = mbd_expected_budget(mbd_find_layout(0x14230000), &memory_owner);
     second();
     CHECK(memory_constructor == 1 && contains(g_said, "constructor app=57354") && contains(g_said, "match=1"));
+    CHECK(g_toasts == 1 && strstr(g_toast, "on for this start"));
+    CHECK(m8_stats.budget_checks == 1 && m8_stats.actual == sim_b.budget && m8_stats.budget_match);
+    CHECK(contains(g_said, "stage=verified") && contains(g_said, "actual_MiB="));
+    CHECK(m8_stats.events == 1 && !m8_stats.read_errors && !m8_stats.snapshot_errors);
     /* the game runs a while: nothing more is written */
     for (int i = 0; i < 20; i++)
         second();
@@ -296,22 +355,134 @@ int main(void) {
     second();
     CHECK(!memory_transaction.owned && sim_data_writes == 0 && !sim_mount_active);
 
-    /* ---------- the mount hold is up before the game starts? then RDR2 runs with its usual memory, and says so -- */
-    sim_reset(0x14230000);
+    /* On the console the allocation may already be confirmed by the time
+     * the foreground app reports the game. Do not repeat the launch metrics. */
+    sim_reset(0x14420000);
+    CHECK(mem8gb_begin() == 0);
+    sim_after_install();
+    sim_mount("CUSA08519", 0);
+    second();
+    sim_b.flags = 0x40;
+    sim_b.budget = mbd_expected_budget(mbd_find_layout(0x14420000), &memory_owner);
+    second();
+    mem8gb_started("CUSA08519");
+    second();
+    CHECK(g_m8_reported == M8_CONFIRMED && contains(g_said, "stage=verified"));
+    size_t verified_len = strlen(g_said);
+    for (int i = 0; i < 30; ++i) second();
+    CHECK(strlen(g_said) == verified_len && !contains(g_said, "stage=game_found"));
+    game_closes();
+    second();
+    CHECK(!mem8gb_finish() && !bm.attached && !sim_b.ext);
+
+    /* A late first poll used to leave an incorrect fallback notice on screen. */
+    sim_reset(0x14420000);
+    CHECK(mem8gb_begin() == 0);
+    sim_after_install();
+    CHECK(mem8gb_work() == 50);
+    sim_mount("CUSA08519", 0);
+    mem8gb_started("CUSA08519");
+    CHECK(!g_toasts && !g_m8_reported);
+    second();
+    CHECK(!g_toasts && memory_transaction.owned && !memory_constructor);
+    sim_b.flags = 0x40;
+    sim_b.budget = mbd_expected_budget(mbd_find_layout(0x14420000), &memory_owner);
+    second();
+    CHECK(memory_constructor && g_toasts == 1 && strstr(g_toast, "on for this start"));
+    CHECK(contains(g_said, "CUSA08519 runs with 8 GiB") && !contains(g_said, "usual memory"));
+    mem8gb_started("CUSA08519");
+    for (int n = 0; n < 5; n++)
+        CHECK(mem8gb_work() == 1000);
+    CHECK(g_toasts == 1 && sim_data_writes == 1);
+    game_closes();
+    second();
+    CHECK(mem8gb_finish() == 0 && sim_b.ext == 0 && !bm.attached);
+
+    /* A full session without a matching event. */
+    sim_reset(0x14420000);
+    CHECK(mem8gb_begin() == 0);
+    sim_after_install();
+    for (int i = 0; i < 42; i++)
+        mem8gb_work();
+    mem8gb_started("CUSA08519");
+    CHECK(!g_toasts);
+    for (int i = 0; i < 20; i++)
+        CHECK(mem8gb_work() == 50 && !g_toasts);
+    CHECK(mem8gb_work() == 1000 && g_toasts == 1 && strstr(g_toast, "no launch event observed"));
+    for (int i = 0; i < 105; i++)
+        second();
+    CHECK(g_toasts == 1 && !memory_transaction.owned && !sim_data_writes);
+    CHECK(contains(g_said, "CUSA08519: 8 GiB unconfirmed"));
+    CHECK(!contains(g_said, "budget verified"));
+    CHECK(mem8gb_finish() == 0 && !bm.attached && !sim_data_writes);
+
+    /* A late confirmation after the warning still reaches the user. */
+    sim_reset(0x14420000);
     CHECK(mem8gb_begin() == 0);
     sim_after_install();
     mem8gb_started("CUSA08519");
-    CHECK(g_toasts >= 1 && strstr(g_toast, "usual memory"));
-    CHECK(contains(g_said, "CUSA08519 runs with its usual memory"));
+    for (int i = 0; i < 25; i++) second();
+    CHECK(g_toasts == 1 && g_m8_reported == M8_UNCONFIRMED);
+    sim_mount("CUSA08519", 0);
+    second();
+    sim_b.flags = 0x40;
+    sim_b.budget = mbd_expected_budget(mbd_find_layout(0x14420000), &memory_owner);
+    second();
+    CHECK(g_toasts == 2 && g_m8_reported == M8_CONFIRMED && strstr(g_toast, "Budget verified"));
+    game_closes();
+    second();
+    CHECK(mem8gb_finish() == 0 && !bm.attached);
+
+    /* A different title is not a successful start. No fast polling forever. */
+    sim_reset(0x14420000);
+    CHECK(mem8gb_begin() == 0);
+    sim_after_install();
+    for (int i = 0; i < 159; i++) mem8gb_work();
+    CHECK(mem8gb_work() == 1000);
+    sim_mount("CUSA00093", 0);
+    second();
+    mem8gb_started("CUSA08519");
+    second();
+    second();
+    CHECK(!sim_data_writes && g_toasts == 1 && strstr(g_toast, "no matching RDR2"));
+    CHECK(mem8gb_finish() == 0 && !bm.attached);
+
+    /* The controller declined. Keep its specific error instead of a second notice. */
+    sim_reset(0x14420000);
+    CHECK(mem8gb_begin() == 0);
+    sim_after_install();
+    sim_b.container_id = 2;
     sim_mount("CUSA08519", 0);
     second();
     mem8gb_started("CUSA08519");
-    CHECK(strstr(g_toast, "on for this start"));
-    CHECK(contains(g_said, "CUSA08519 runs with 8 GiB"));
+    second();
+    second();
+    CHECK(g_toasts == 1 && !sim_data_writes && contains(g_said, "request declined"));
+    CHECK(mem8gb_finish() == 0);
+
+    /* An invalid final budget must never trigger a success message. */
+    sim_reset(0x14420000);
+    CHECK(mem8gb_begin() == 0);
+    sim_after_install();
+    sim_mount("CUSA08519", 0);
+    second();
+    mem8gb_started("CUSA08519");
+    sim_b.flags = 0x40;
+    sim_b.budget = 1;
+    second();
+    CHECK(memory_data_blocked && !contains(g_said, "budget verified"));
+    CHECK(m8_stats.budget_checks == 1 && !m8_stats.budget_match && contains(g_said, "stage=state_change"));
+    CHECK(!strstr(g_toast, "on for this start"));
     game_closes();
     second();
-    CHECK(mem8gb_finish() == 0 && sim_b.ext == 0);
-    (void)ext;
+    CHECK(mem8gb_finish() < 0 && sim_b.ext == 0);
+
+    /* Do not claim a clean shutdown when the controller declines to detach. */
+    sim_reset(0x14420000);
+    CHECK(mem8gb_begin() == 0);
+    sim_after_install();
+    sim_mount("CUSA08519", 0);
+    CHECK(mem8gb_finish() < 0 && g_m8_installed && strstr(g_toast, "restart the console"));
 
     /* ---------- the payload ends early, with RDR2 still open: it stays until the game has closed, and puts the
      * budget back, instead of leaving a console on which no game starts ---------- */
@@ -332,7 +503,7 @@ int main(void) {
     sim_after_install();
     sim_mount("CUSA08519", 0);
     second();
-    CHECK(mem8gb_finish() == 0);
+    CHECK(mem8gb_finish() < 0);
     CHECK(sim.pauses == 60 && sim_b.ext == MBD_DELTA && strstr(g_toast, "restart the console"));
 
     /* ---------- something changed under it while the game ran: put back all the same once the game has closed ----- */
@@ -345,7 +516,7 @@ int main(void) {
     sim.game_open = 1, sim.close_after = 40;
     second();
     CHECK(memory_data_blocked && sim_b.ext == MBD_DELTA);
-    CHECK(mem8gb_finish() == 0);
+    CHECK(mem8gb_finish() < 0);
     CHECK(sim_b.ext == 0 && memory_transaction.restored && strstr(g_toast, "restart the console"));
 
     /* ---------- ps-patch-system isn't loaded: nothing is written, and the player is told what is missing ---------- */
