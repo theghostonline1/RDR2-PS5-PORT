@@ -207,6 +207,7 @@ enum {
     EXIT_WRITE_FAIL = 7,
     EXIT_NO_PROC_LIST = 8,
     EXIT_FOREIGN = 9, /* something else has patched the game */
+    EXIT_MEMORY = 11, /* memory worker could not safely shut down */
     EXIT_REPLACED = 10, /* Play was pressed again while this one still waited */
 };
 
@@ -1492,7 +1493,8 @@ static void mods_run(uint32_t pid, const char *title, int already_open) { (void)
 #endif
 
 static int finish(int code) {
-    mem8gb_finish();
+    if (mem8gb_finish() < 0)
+        return EXIT_MEMORY;
     if (code != EXIT_OK && g_res == RES_PATCHED)
         notify("the resolution patch is on; restart RDR2 to undo it.");
     logmsg("INFO", "exit code %d", code);
@@ -1638,10 +1640,10 @@ static int tell(uint16_t port) {
 }
 
 /* The launcher asked for the game: it can only start once the launcher is gone.
- * Its title id when this started it, else NULL. */
+ * Prepare the title before starting the optional memory worker. */
 static int g_start_rc; /* the console's answer; a refusal is below 0 */
-static const char *play(void) {
-    char launcher[sizeof(g_handoff.launcher)], ver[16] = "";
+static const char *prepare_play(char ver[16]) {
+    char launcher[sizeof(g_handoff.launcher)];
     const char *title = installed(ver);
     unsigned i;
     for (i = 0; i < sizeof(launcher) - 1; i++)
@@ -1662,10 +1664,19 @@ static const char *play(void) {
         return NULL;
     tile(title, 0); /* the game's own tile keeps up with the launcher's folder this way too */
     tiles(title, 1);
+    return title;
+}
+
+static void start_play(const char *title, const char *ver, int memory_ready) {
+    if (memory_ready)
+        mem8gb_log_line("starting %s after launcher exit and worker readiness", title);
+    unsigned long call_ms = elapsed_ms();
     g_start_rc = title_start(title);
+    if (memory_ready)
+        mem8gb_log_line("launch returned title=%s duration_ms=%lu result=0x%x", title,
+                        elapsed_ms() - call_ms, (unsigned)g_start_rc);
     /* it can answer an error and still start the game: what comes to the front decides */
     logmsg("INFO", "asked the console to start %s v%s (0x%x)", title, ver, (unsigned)g_start_rc);
-    return title;
 }
 
 /* Poll the running game until a supported RDR2 title shows up. `asked`: the title we have just started,
@@ -1730,6 +1741,8 @@ int main(void) {
     unsigned long found_ms;
     int already_open = 0, mismatch, rc;
     const char *asked = NULL;
+    char launch_ver[16] = "";
+    int memory_ready = 0;
     char when[32] = "?";
     time_t now = time(NULL);
     struct tm tm;
@@ -1770,15 +1783,29 @@ int main(void) {
            "graphics %s (%u settings changed)", g_fps, g_fps ? "" : " (no limit)", g_fake4k ? "on" : "off", g_native4k > (g_fps == 60) ? "on" : "off",
            RATIO_NAME[g_scale_2160], g_scale_2160, GFX_NAME[g_gfx_preset], g_gfx_count);
     logmsg("INFO", "settings: 8 GiB memory %s", g_mem8gb ? "on (experimental)" : "off");
-    if (g_mem8gb && !mem8gb_available(mem8gb_fw_raw()))
-        notify("8 GiB memory isn't available on this firmware. RDR2 runs with its usual memory.");
-
-    if (g_mem8gb && mem8gb_available(mem8gb_fw_raw()))
-        mem8gb_begin();
-    /* 1) wait for the game */
     if (g_handoff.play)
-        asked = play();
-    else
+        asked = prepare_play(launch_ver);
+    if (g_mem8gb) {
+        if (!mem8gb_available(mem8gb_fw_raw())) {
+            notify("8 GiB memory isn't available on this firmware. RDR2 runs with its usual memory.");
+        } else if (g_handoff.play && !asked) {
+            mem8gb_log_line("no fresh launch requested, skipping memory setup");
+            notify("8 GiB memory needs a fresh start. Close RDR2 and reopen the launcher.");
+        } else if (mem8gb_begin() == 0) {
+            memory_ready = 1;
+        } else {
+            /* Do not leave an unattended request behind or issue another fallback notice. */
+            if (mem8gb_finish() < 0) {
+                mem8gb_log_line("memory cleanup incomplete, automatic launch cancelled");
+                return EXIT_MEMORY;
+            }
+        }
+    }
+
+    /* 1) wait for the game */
+    if (asked)
+        start_play(asked, launch_ver, memory_ready);
+    else if (!g_handoff.play)
         notify("ready. Start Red Dead Redemption 2 (waiting up to 10 min)");
     rc = wait_for_game(&fg, asked, &already_open);
     if (rc < 0) {
@@ -1797,7 +1824,7 @@ int main(void) {
     logmsg("OK", "RDR2 found: %s v%s pid %u%s", fg.titleid, fg.app_ver, fg.pid,
            already_open ? " (was already open)" : "");
 
-    if (g_mem8gb && g_m8_installed)
+    if (memory_ready)
         mem8gb_started(fg.titleid);
 
     /* 2) version gate: the patch is for 1.32 only */
