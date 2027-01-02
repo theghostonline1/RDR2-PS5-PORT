@@ -127,9 +127,12 @@ If something goes wrong, `port.log` in the same folder says what happened.
 
 ## 8 GiB memory (experimental)
 
-**Nobody has run this on a console with the port yet, me included.** It writes to the console's kernel, and if
-something is off there it can freeze the console. It's off unless you turn it on: Memory on the launcher's Display
-page, or `mem8gb=1`.
+**I've run this on one console so far, mine on 14.23.** The game's memory limit went from 6.19 to 9.19 GiB, and back
+when I closed the game. On other firmwares nobody has run it with the port yet. It writes to the console's kernel, and
+if something is off there it can freeze the console. It's off unless you turn it on: Memory on the launcher's Display
+page, or `mem8gb=1`. I haven't seen a difference in the game itself yet.
+
+In 1.1.4 this setting did nothing, on any firmware. Use 1.1.5 or newer.
 
 It gives the game 8 GiB of memory for that start, instead of the 5.25 GiB a PS4 game gets. The code is from
 [NeoEnabler](https://github.com/gasb07/NeoEnabler) by gasb07 and contributors, and the entry for 14.23 is mine. It
@@ -138,6 +141,9 @@ on. When the game closes, the memory goes back and the hook is taken out.
 
 - Load [ps-patch-system](https://github.com/illusionyy/ps-patch-system) before you press Play, with its patches for
   RDR2 off. The hook needs it. Without it the game starts with its usual memory, and a message says so
+- On 14.xx the official ps-patch-system doesn't work yet. I used
+  [TheaCriminal's build](https://github.com/TheaCriminal/ps-patch-system/releases/tag/52327168640)
+  (`patch-bundle-loader-prospero.elf`)
 - Don't use it together with NeoEnabler
 - It's for firmware 5.50 to 13.60, 14.23 and 14.42. In NeoEnabler it has been used on 9.00, 10.01, 12.02, 12.20,
   12.70, 13.00, 13.20, 13.60 and 14.42. The others haven't been tried there either

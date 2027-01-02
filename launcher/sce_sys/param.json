@@ -8,7 +8,7 @@
   "conceptId": "91899",
   "contentBadgeType": 1,
   "contentId": "UP9000-PPSA91899_00-RDR2PS5PORT00001",
-  "contentVersion": "01.001.004",
+  "contentVersion": "01.001.005",
   "downloadDataSize": 0,
   "gameIntent": {"permittedIntents": [{"intentType": "launchActivity"}]},
   "localizedParameters": {

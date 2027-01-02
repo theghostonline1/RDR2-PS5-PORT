@@ -71,7 +71,7 @@ pthread_mutex_t g_klock = PTHREAD_MUTEX_INITIALIZER;
 int g_klock_on;
 #endif
 
-#define TOOL_VERSION "1.1.4"
+#define TOOL_VERSION "1.1.5"
 
 /* process name shown by payload managers (PLDMGR lists processes whose name
  * ends in .elf; the kernel keeps at most 19 characters) */

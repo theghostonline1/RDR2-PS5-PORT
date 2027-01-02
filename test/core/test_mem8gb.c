@@ -113,6 +113,8 @@ static void sim_after_install(void) {
 /* ShellCore's mount thread enters the shim: status of the original BeginAppMount2 is in result */
 static void sim_mount(const char *title, int32_t result) {
     uint32_t *m = sim_mail;
+    if (!m[0]) /* `enabled` is 0: the shim calls the original and tells nobody (step_shim.S, after `acquired`) */
+        return;
     sim_mount_active = 1;
     m[MS_SEQ / 4 - MS_ENABLED / 4] = m[MS_SEQ / 4 - MS_ENABLED / 4] + 1;
     m[MS_RESPONSE_SEQ / 4 - MS_ENABLED / 4] = 0;
@@ -164,6 +166,7 @@ int main(void) {
     CHECK(bm.attached && !bm.fatal && bm.cave == SIM_MAIN_BASE + 0x1987000 + 3 * 0x400); /* the last free slot */
     CHECK(!memcmp(sim_main + bm.profile->call, bm.redirect, 5)); /* the call now points at the shim */
     sim_after_install();
+    CHECK(sim_mail[0] == 1); /* and the shim is switched on: 1.1.4 left it off, and no start was ever held */
     CHECK(mem8gb_tick() == 0 && !memory_data_blocked);
     CHECK(sim_data_writes == 0 && sim_b.ext == 0); /* nothing written yet */
     /* the game mounts: the hold */

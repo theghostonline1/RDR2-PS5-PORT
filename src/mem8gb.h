@@ -10,7 +10,7 @@
  * rollback) stays in the vendored headers; nothing here re-implements one.
  *
  *   before the game is started (mem8gb=1 only; the default, mem8gb=0, never gets here):
- *     1. mem8gb_begin installs the mount hook into ShellCore (budget_mount_hook.h, bm_install) and asks it to
+ *     1. mem8gb_begin installs the mount hook into ShellCore (budget_mount_hook.h, bm_install), switches it on and asks it to
  *        report the next launch (memory_request(1)). The hook holds ShellCore's BeginAppMount2 call for an
  *        application mount ("mount hold") until the budget is chosen.
  *     2. Each second while the game starts (mem8gb_tick): memory_data_tick (budget_mount_control.h) reads the
@@ -152,6 +152,11 @@ static int mem8gb_begin(void) {
     rc = memory_init(mem8gb_fw_raw(), mem8gb_cycles());
     g_m8_installed = 1;
     mem8gb_log_line("%s", memory_message);
+    /* The hook goes in switched off and lets every start through until this (manager.c: memory_start). */
+    if (bm.attached && !memory_data_blocked && bm_field(MS_ENABLED, 1)) {
+        memory_data_blocked = 1;
+        mem8gb_log_line("the launch hook couldn't be switched on");
+    }
     g_m8_poll = memory_poll();
     if (rc || bm.fatal || memory_data_blocked) {
         if (strstr(bm.failure, "requires RWX")) /* ps-patch-system is what makes those pages writable */
@@ -172,7 +177,10 @@ static void mem8gb_started(const char *title) {
         mem8gb_log_line("%s runs with 8 GiB (experimental)", title);
         notify("8 GiB memory: on for this start of RDR2. It goes back when the game closes.");
     } else {
+        bm_mailbox m;
         mem8gb_log_line("%s runs with its usual memory", title);
+        if (!bm_mail(&m)) /* why: 0 starts seen = the hook was never asked, phase 4 = nobody answered it in time */
+            mem8gb_log_line("the launch hook: on %u, starts seen %u, phase %u, refused %u, too late %u", m.enabled, m.seq, m.phase, m.refused, m.expired);
         notify("8 GiB memory: RDR2 runs with its usual memory this time. The log says why.");
     }
 }

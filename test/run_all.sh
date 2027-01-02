@@ -98,6 +98,7 @@ mem8gb_test() {
         -Itest/stub -Itest test/core/test_mem8gb.c -o "$T/mem8gb" && "$T/mem8gb"
 }
 start mem8gb mem8gb_test
+start shim "${PYTHON:-python3}" test/test_shim.py
 # one kernel call at a time (src/klock.h), and no SDK call in the payload that goes around it
 klock_test() {
     clang -std=gnu11 -Wall -Wextra -Werror -O1 -g test/core/test_klock.c -o "$T/klock" && "$T/klock" || return 1
